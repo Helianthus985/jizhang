@@ -1,4 +1,4 @@
-const CACHE = 'xzb-v2';
+const CACHE = 'xzb-v3';
 const ASSETS = [
   './',
   './index.html',

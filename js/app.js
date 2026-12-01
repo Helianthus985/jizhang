@@ -51,6 +51,16 @@
   }
   function round2(n) { return Math.round(n * 100) / 100; }
 
+  // 安全算式求值：仅允许数字与 + - * / .，不用 eval
+  function evalExpr(expr) {
+    const s = String(expr).replace(/×/g, '*').replace(/÷/g, '/');
+    if (!/^[0-9.+\-*/]+$/.test(s)) return null;
+    let v;
+    try { v = Function('"use strict";return (' + s + ')')(); }
+    catch (e) { return null; }
+    return (typeof v === 'number' && isFinite(v)) ? round2(v) : null;
+  }
+
   function monthLabel(ym) {
     const p = ym.split('-');
     return p[0] + '年' + Number(p[1]) + '月';
@@ -243,8 +253,11 @@
   function renderMe() {
     let exp = 0, inc = 0;
     records.forEach((r) => (r.type === 'income' ? (inc += r.amount) : (exp += r.amount)));
+    const bal = round2(inc - exp);
     $('#allExpense').textContent = '¥' + money(exp);
     $('#allIncome').textContent = '¥' + money(inc);
+    $('#allBalanceCur').textContent = bal < 0 ? '-¥' : '¥';
+    $('#allBalance').textContent = money(Math.abs(bal));
     $('#allCount').textContent = records.length;
   }
 
@@ -307,35 +320,61 @@
   }
 
   function renderAmount() {
+    const a = draft.amount;
     const el = $('#amountVal');
-    el.textContent = draft.amount;
-    el.classList.toggle('small', draft.amount.length > 7);
+    el.textContent = a;
+    el.classList.toggle('small', a.length > 7);
+    const pv = $('#calcPreview');
+    if (/[+\-×÷]/.test(a)) {
+      const v = evalExpr(a);
+      pv.textContent = v === null ? '算式未完成' : '= ' + money(v);
+    } else {
+      pv.textContent = '';
+    }
   }
+
+  const OPS = ['+', '-', '×', '÷'];
+  const isOp = (k) => OPS.indexOf(k) > -1;
 
   function pressKey(k) {
     let a = draft.amount;
-    if (k === 'del') {
-      a = a.length > 1 ? a.slice(0, -1) : '0';
-      if (a === '' ) a = '0';
+    if (k === 'ac') {
+      a = '0';
+    } else if (k === 'del') {
+      a = a.slice(0, -1);
+      if (!a) a = '0';
+    } else if (k === '=') {
+      const v = evalExpr(a);
+      if (v === null) { toast('算式不完整'); return; }
+      a = String(v);
+    } else if (isOp(k)) {
+      if (/[+\-×÷]$/.test(a)) a = a.slice(0, -1) + k; // 替换末尾运算符
+      else a += k;
     } else if (k === '.') {
-      if (!a.includes('.')) a = a + '.';
-    } else {
-      if (a === '0') a = k;
-      else {
-        const parts = a.split('.');
-        if (parts[1] !== undefined && parts[1].length >= 2) return;
-        if (parts[0].length >= 8) return;
-        a = a + k;
-      }
+      const parts = a.split(/[+\-×÷]/);
+      const last = parts[parts.length - 1];
+      if (last.indexOf('.') > -1) return;
+      a += last === '' ? '0.' : '.';
+    } else if (/^[0-9]$/.test(k)) {
+      const parts = a.split(/[+\-×÷]/);
+      const last = parts[parts.length - 1];
+      if (last.indexOf('.') > -1 && last.split('.')[1].length >= 2) return;
+      if (last.indexOf('.') === -1 && last.length >= 8) return;
+      if (last === '0') a = a.slice(0, -1) + k; // 避免出现 05
+      else a += k;
     }
     draft.amount = a;
     renderAmount();
   }
 
   function saveDraft() {
-    const amount = round2(parseFloat(draft.amount));
-    if (!amount || amount <= 0) {
-      toast('请先输入金额');
+    const amount = evalExpr(draft.amount);
+    if (amount === null) {
+      toast('算式不完整，请检查');
+      return;
+    }
+    if (amount <= 0) {
+      toast('金额需大于 0');
       const el = $('#amountVal');
       el.animate(
         [{ transform: 'translateX(0)' }, { transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'translateX(0)' }],
@@ -521,11 +560,20 @@
       renderCats();
     });
 
-    // 键盘
-    const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', 'del'];
-    $('#keypad').innerHTML = keys.map((k) =>
-      '<button class="key' + (k === 'del' ? ' fn' : '') + '" data-k="' + k + '">' + (k === 'del' ? '⌫' : k) + '</button>'
-    ).join('');
+    // 计算器键盘（含四则运算）
+    const keys = [
+      '7', '8', '9', '÷',
+      '4', '5', '6', '×',
+      '1', '2', '3', '-',
+      '0', '.', 'del', '+',
+      'ac', '='
+    ];
+    const keyLabel = { del: '⌫', ac: 'AC', '=': '=', '-': '−' };
+    $('#keypad').innerHTML = keys.map((k) => {
+      const cls = 'key' + (isOp(k) ? ' op' : '') + (k === 'del' ? ' fn' : '') +
+        (k === 'ac' ? ' ac' : '') + (k === '=' ? ' eq' : '');
+      return '<button class="' + cls + '" data-k="' + k + '">' + (keyLabel[k] || k) + '</button>';
+    }).join('');
     $('#keypad').addEventListener('click', (e) => {
       const b = e.target.closest('.key');
       if (b) pressKey(b.dataset.k);
@@ -568,9 +616,11 @@
         if (e.key === 'n' || e.key === 'N') openSheet(null);
         return;
       }
+      const opMap = { '+': '+', '-': '-', '*': '×', '/': '÷', 'x': '×', 'X': '×', '=': '=', c: 'ac', C: 'ac' };
       if (/^[0-9]$/.test(e.key)) pressKey(e.key);
       else if (e.key === '.') pressKey('.');
-      else if (e.key === 'Backspace') pressKey('del');
+      else if (e.key === 'Backspace' || e.key === 'Delete') pressKey('del');
+      else if (opMap[e.key]) pressKey(opMap[e.key]);
       else if (e.key === 'Enter') saveDraft();
       else if (e.key === 'Escape') closeSheet();
     });

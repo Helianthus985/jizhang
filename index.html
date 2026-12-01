@@ -79,10 +79,14 @@
       <div class="page-title">我的</div>
     </div>
 
-    <div class="card total-card">
-      <div class="tc"><span>累计支出</span><b id="allExpense">¥0.00</b></div>
-      <div class="tc"><span>累计收入</span><b id="allIncome">¥0.00</b></div>
-      <div class="tc"><span>总笔数</span><b id="allCount">0</b></div>
+    <div class="card asset-card">
+      <div class="ac-label">总资产结余</div>
+      <div class="ac-amount"><span class="cur" id="allBalanceCur">¥</span><span class="val" id="allBalance">0.00</span></div>
+      <div class="ac-foot">
+        <div class="tc"><span>累计收入</span><b id="allIncome">¥0.00</b></div>
+        <div class="tc"><span>累计支出</span><b id="allExpense">¥0.00</b></div>
+        <div class="tc"><span>总笔数</span><b id="allCount">0</b></div>
+      </div>
     </div>
 
     <div class="group">
@@ -142,6 +146,7 @@
   <div class="sheet-amount">
     <span class="cur">¥</span><span class="val" id="amountVal">0</span>
   </div>
+  <div class="calc-preview" id="calcPreview"></div>
 
   <div class="sheet-mid">
     <div class="cat-grid" id="catGrid"></div>
